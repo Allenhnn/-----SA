@@ -7,7 +7,7 @@ import Copy from './Copy.jsx'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    {/* <MainFrame /> */}
-    <Copy />
+    <MainFrame />
+    {/* <Copy /> */}
   </StrictMode>,
 )

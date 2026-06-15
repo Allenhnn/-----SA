@@ -82,28 +82,156 @@ const PRESET_PLACES = [
     { name: "青年公園籃球場", address: "台北市萬華區水源路199號", lat: 25.026, lng: 121.501 },
 ];
 
-/* ====== 假報名者（開團者審核用，含歷史紀錄）====== */
-const FAKE_APPLICANTS = [
-    {
-        n: "王小明", rep: 95, bio: "愛好打球、休閒娛樂等…", history: [
-            { title: "雲科籃球場5v5全場", cat: "basketball", stars: 5, date: "2025/05/18" },
-            { title: "河濱夜跑團", cat: "running", stars: 4, date: "2025/05/10" },
-            { title: "桌遊新手場", cat: "boardgame", stars: 5, date: "2025/04/30" },
-        ]
+/* =================================================================== */
+/*  資料庫層 DB：users / activities / applications / ratings 四張表       */
+/*  - 關聯：application(userId→users, activityId→activities)             */
+/*          rating(userId→users, activityId→activities)                 */
+/*  - 透過 window.storage 持久化（artifact 內建），無則純記憶體運作          */
+/* =================================================================== */
+const STORE_KEY = "jiu_db_v1";
+
+function seedDB() {
+    return {
+        seq: 1000,
+        users: [
+            { id: "u_demo", account: "demo", password: "1234", name: "測試員", email: "demo@jiu.app", rep: 95, provider: "local", avatar: null, bio: "愛好打球、休閒娛樂等…" },
+            { id: "u_sam", account: "sam", password: "0000", name: "王小明", email: "sam@jiu.app", rep: 95, provider: "local", avatar: null, bio: "愛好打球、休閒娛樂等…" },
+            { id: "u_amy", account: "amy", password: "0000", name: "陳大華", email: "amy@jiu.app", rep: 88, provider: "local", avatar: null, bio: "籃球校隊，會帶隊熱身～" },
+            { id: "u_joy", account: "joy", password: "0000", name: "李阿姐", email: "joy@jiu.app", rep: 72, provider: "local", avatar: null, bio: "新手一枚，請多多指教！" },
+        ],
+        activities: [
+            { id: 1, cat: "basketball", title: "雲科籃球場5v5全場", start: "16:00", end: "18:00", location: "雲林科技大學 體育館", lat: 23.6953, lng: 120.5347, cap: 10, note: "自由參加，歡迎來打球流流汗！", hostId: "u_kevin", full: false },
+            { id: 2, cat: "badminton", title: "體育館羽球雙打", start: "19:30", end: "21:30", location: "新莊體育館", cap: 6, note: "初學者友善，球拍可借！", hostId: "u_amy", full: false },
+            { id: 3, cat: "boardgame", title: "桌遊咖揪人開新團", start: "20:00", end: "23:00", location: "西門紅樓", cap: 5, note: "璀璨寶石、卡坦島，新手歡迎～", hostId: "u_sam", full: false },
+            { id: 4, cat: "soccer", title: "河堤夜間足球賽", start: "18:00", end: "20:00", location: "青年公園籃球場", cap: 14, note: "七人制友誼賽，缺守門員！", hostId: "u_leo", full: true },
+            { id: 5, cat: "esports", title: "英雄聯盟5排上分", start: "21:00", end: "23:30", location: "信義威秀影城", cap: 5, note: "鑽石以上，語音溝通佳。", hostId: "u_demo", full: false },
+            { id: 6, cat: "food", title: "東區巷弄美食揪", start: "12:00", end: "14:00", location: "信義威秀影城", cap: 8, note: "一起探店嗑美食～", hostId: "u_joy", full: false },
+            // 以下為過往（封存）活動，僅供歷史紀錄關聯使用，不顯示於主頁
+            { id: 7, cat: "basketball", title: "雲林子公園3v3", start: "16:00", end: "18:00", location: "雲林子公園", lat: 23.6953, lng: 120.5347, cap: 10, note: "自由參加", hostId: "u_kevin", full: false },
+            { id: 8, cat: "volleyball", title: "雲科排球友誼賽", start: "14:00", end: "16:00", location: "雲林科技大學 體育場", cap: 12, note: "", hostId: "u_sam", full: false, archived: true },
+            { id: 90, cat: "running", title: "河濱夜跑團", start: "06:00", end: "07:00", location: "大佳河濱公園", cap: 20, note: "", hostId: "u_amy", full: false, archived: true },
+            { id: 91, cat: "volleyball", title: "排球友誼賽", start: "14:00", end: "16:00", location: "青年公園", cap: 12, note: "", hostId: "u_sam", full: false, archived: true },
+            { id: 92, cat: "tabletennis", title: "桌球練習局", start: "18:00", end: "20:00", location: "臺大綜合體育館", cap: 4, note: "", hostId: "u_joy", full: false, archived: true },
+            { id: 93, cat: "gym", title: "瑜珈健身團", start: "10:00", end: "11:00", location: "大安森林公園", cap: 15, note: "", hostId: "u_amy", full: false, archived: true },
+            { id: 94, cat: "volleyball", title: "雲科排球友誼賽", start: "14:00", end: "16:00", location: "雲林科技大學 體育場", cap: 12, note: "", hostId: "u_sam", full: false, archived: true },
+        ],
+        applications: [
+            { id: 301, activityId: 2, userId: "u_demo", status: "approved" },
+            { id: 302, activityId: 6, userId: "u_demo", status: "approved" },
+            { id: 303, activityId: 3, userId: "u_demo", status: "pending" },
+            { id: 311, activityId: 5, userId: "u_sam", status: "pending" },
+            { id: 312, activityId: 5, userId: "u_amy", status: "pending" },
+            { id: 313, activityId: 5, userId: "u_joy", status: "pending" },
+        ],
+        ratings: [
+            { id: 401, activityId: 2, userId: "u_demo", stars: 5, date: "2025/05/20" },
+            { id: 402, activityId: 4, userId: "u_demo", stars: 4, date: "2025/05/12" },
+            { id: 403, activityId: 3, userId: "u_demo", stars: 5, date: "2025/05/03" },
+            { id: 404, activityId: 6, userId: "u_demo", stars: 3, date: "2025/04/28" },
+            { id: 411, activityId: 1, userId: "u_sam", stars: 5, date: "2025/05/18" },
+            { id: 412, activityId: 90, userId: "u_sam", stars: 4, date: "2025/05/10" },
+            { id: 421, activityId: 91, userId: "u_amy", stars: 5, date: "2025/05/15" },
+            { id: 422, activityId: 92, userId: "u_amy", stars: 4, date: "2025/05/06" },
+            { id: 431, activityId: 93, userId: "u_joy", stars: 3, date: "2025/05/09" },
+        ],
+    };
+}
+
+const DB = {
+    data: seedDB(),
+    async load() {
+        try {
+            if (typeof window !== "undefined" && window.storage) {
+                const r = await window.storage.get(STORE_KEY, false);
+                if (r && r.value) this.data = JSON.parse(r.value);
+            }
+        } catch (e) { /* 無持久化則使用記憶體種子資料 */ }
     },
-    {
-        n: "陳大華", rep: 88, bio: "籃球校隊，會帶隊熱身～", history: [
-            { title: "排球友誼賽", cat: "volleyball", stars: 5, date: "2025/05/15" },
-            { title: "桌球練習局", cat: "tabletennis", stars: 4, date: "2025/05/06" },
-        ]
+    save() {
+        try {
+            if (typeof window !== "undefined" && window.storage) {
+                const p = window.storage.set(STORE_KEY, JSON.stringify(this.data), false);
+                if (p && p.catch) p.catch(() => { });
+            }
+        } catch (e) { }
     },
-    {
-        n: "李阿姐", rep: 72, bio: "新手一枚，請多多指教！", history: [
-            { title: "瑜珈健身團", cat: "gym", stars: 3, date: "2025/05/09" },
-            { title: "登山輕旅行", cat: "hiking", stars: 4, date: "2025/04/22" },
-        ]
+    reset() { this.data = seedDB(); this.save(); },
+    nextId() { return ++this.data.seq; },
+    /* users */
+    userById(id) { return this.data.users.find((u) => u.id === id); },
+    userByAccount(a) { return this.data.users.find((u) => u.account === a); },
+    auth(account, password) {
+        const u = this.userByAccount(account.trim());
+        return u && u.provider === "local" && u.password === password ? u : null;
     },
-];
+    createUser({ account, password, name }) {
+        if (this.userByAccount(account.trim())) return { error: "此帳號已被註冊" };
+        const u = { id: "u_" + this.nextId(), account: account.trim(), password, name: name.trim(), email: "", rep: 80, provider: "local", avatar: null, bio: "這位揪友還沒有自我介紹" };
+        this.data.users.push(u); this.save(); return { user: u };
+    },
+    loginGoogle(p) {
+        let u = this.data.users.find((x) => x.provider === "google" && x.email === p.email);
+        if (!u) {
+            u = { id: "g_" + (p.sub || this.nextId()), account: p.email, password: null, name: p.name || "Google 使用者", email: p.email || "", rep: 80, provider: "google", avatar: p.picture || null, bio: "使用 Google 帳號登入" };
+            this.data.users.push(u);
+        }
+        this.save(); return u;
+    },
+    /* activities */
+    activitiesView(meId) {
+        return this.data.activities.filter((a) => !a.archived).map((a) => ({ ...a, hostBy: a.hostId, myStatus: this.myStatus(meId, a.id) }));
+    },
+    myStatus(meId, actId) {
+        const ap = this.data.applications.find((x) => x.userId === meId && x.activityId === actId);
+        if (!ap) return null;
+        return ap.status === "approved" ? "joined" : ap.status === "pending" ? "pending" : null;
+    },
+    createActivity(meId, f) {
+        const id = this.nextId();
+        this.data.activities.unshift({ id, cat: f.cat, title: f.title.trim(), start: f.start, end: f.end, location: f.location, lat: f.lat, lng: f.lng, cap: f.cap, note: f.note.trim(), hostId: meId, full: false });
+        // 自動產生示範報名者（pending），讓開團者可體驗審核流程
+        ["u_sam", "u_amy"].forEach((uid) => this.data.applications.push({ id: this.nextId(), activityId: id, userId: uid, status: "pending" }));
+        this.save(); return id;
+    },
+    /* applications */
+    apply(meId, actId) {
+        if (!this.data.applications.find((x) => x.userId === meId && x.activityId === actId))
+            this.data.applications.push({ id: this.nextId(), activityId: actId, userId: meId, status: "pending" });
+        this.save();
+    },
+    setStatus(meId, actId, status) {
+        const ap = this.data.applications.find((x) => x.userId === meId && x.activityId === actId);
+        if (ap) ap.status = status; this.save();
+    },
+    applicantsFor(actId) {
+        return this.data.applications
+            .filter((x) => x.activityId === actId && x.status === "pending")
+            .map((x) => ({ app: x, user: this.userById(x.userId) }))
+            .filter((o) => o.user);
+    },
+    decide(appId, ok) {
+        const ap = this.data.applications.find((x) => x.id === appId);
+        if (ap) ap.status = ok ? "approved" : "rejected"; this.save();
+    },
+    approveAll(actId) {
+        this.data.applications.filter((x) => x.activityId === actId && x.status === "pending").forEach((x) => { x.status = "approved"; });
+        this.save();
+    },
+    /* ratings / history */
+    rate(meId, actId, stars) {
+        const d = new Date();
+        const date = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
+        this.data.ratings.unshift({ id: this.nextId(), activityId: actId, userId: meId, stars, date });
+        const u = this.userById(meId); if (u) u.rep = Math.min(100, (u.rep || 80) + 1);
+        this.save();
+    },
+    historyOf(userId) {
+        return this.data.ratings.filter((r) => r.userId === userId).map((r) => {
+            const a = this.data.activities.find((x) => x.id === r.activityId) || {};
+            return { title: a.title || "活動", cat: a.cat || "basketball", stars: r.stars, date: r.date };
+        });
+    },
+};
 
 /* =================================================================== */
 /*  地點選擇器（串 Google Places，無金鑰時自動備援）                      */
@@ -270,28 +398,15 @@ function ActivityCard({ a, me, onJoin, onReview, onRate, delay = 0 }) {
 export default function App() {
     const [view, setView] = useState("mobile");        // mobile | desktop
     const [screen, setScreen] = useState("login");     // login|register|home|stats|mine|profile
-    const [users, setUsers] = useState([{
-        account: "demo", password: "1234", name: "測試員", rep: 95, history: [
-            { title: "體育館羽球雙打", cat: "badminton", stars: 5, date: "2025/05/20" },
-            { title: "河堤夜間足球賽", cat: "soccer", stars: 4, date: "2025/05/12" },
-            { title: "桌遊咖揪人開新團", cat: "boardgame", stars: 5, date: "2025/05/03" },
-            { title: "東區巷弄美食揪", cat: "food", stars: 3, date: "2025/04/28" },
-        ]
-    }]);
-    const [me, setMe] = useState(null);                // account string
+    const [version, setVersion] = useState(0);
+    const bump = () => setVersion((v) => v + 1);
+    const [me, setMe] = useState(null);                // user id
     const [toast, setToast] = useState("");
     const [gmReady, setGmReady] = useState(false);
+    const [gsiReady, setGsiReady] = useState(false);
 
-    const meUser = users.find((u) => u.account === me) || null;
-
-    const [activities, setActivities] = useState([
-        { id: 1, cat: "basketball", title: "雲科籃球場5v5全場", start: "16:00", end: "18:00", location: "雲林科技大學 體育館", cap: 10, note: "自由參加，歡迎來打球流流汗！", hostBy: "u_kevin", full: false },
-        { id: 2, cat: "badminton", title: "體育館羽球雙打", start: "19:30", end: "21:30", location: "新莊體育館", cap: 6, note: "初學者友善，球拍可借！", hostBy: "u_amy", myStatus: "joined", full: false },
-        { id: 3, cat: "boardgame", title: "桌遊咖揪人開新團", start: "20:00", end: "23:00", location: "西門紅樓", cap: 5, note: "璀璨寶石、卡坦島，新手歡迎～", hostBy: "u_sam", myStatus: "pending", full: false },
-        { id: 4, cat: "soccer", title: "河堤夜間足球賽", start: "18:00", end: "20:00", location: "青年公園籃球場", cap: 14, note: "七人制友誼賽，缺守門員！", hostBy: "u_leo", full: true },
-        { id: 5, cat: "esports", title: "英雄聯盟5排上分", start: "21:00", end: "23:30", location: "信義威秀影城", cap: 5, note: "鑽石以上，語音溝通佳。", hostBy: "demo", full: false },
-        { id: 6, cat: "food", title: "東區巷弄美食揪", start: "12:00", end: "14:00", location: "信義威秀影城", cap: 8, note: "一起探店嗑美食～", hostBy: "u_joy", myStatus: "joined", full: false },
-    ]);
+    const meUser = me ? { ...DB.userById(me), history: DB.historyOf(me) } : null;
+    const activities = DB.activitiesView(me);          // 由資料庫即時推導（含 myStatus / hostBy）
 
     const showToast = (m) => { setToast(m); clearTimeout(window.__t); window.__t = setTimeout(() => setToast(""), 1900); };
 
@@ -306,6 +421,25 @@ export default function App() {
             + ".text-\\[11px\\]{font-size:11px}.text-\\[12\\.5px\\]{font-size:12.5px}.text-\\[15px\\]{font-size:15px}"
             + ".w-\\[74px\\]{width:74px}.h-\\[74px\\]{height:74px}.w-\\[92px\\]{width:92px}.h-\\[92px\\]{height:92px}"
             + "*::-webkit-scrollbar{display:none}";
+        document.head.appendChild(s);
+    }, []);
+
+    // 從資料庫載入持久化資料
+    useEffect(() => { (async () => { await DB.load(); bump(); })(); }, []);
+
+    // 載入 Google 登入（有 Client ID 才載）
+    useEffect(() => {
+        if (!GOOGLE_CLIENT_ID) return;
+        const init = () => {
+            try {
+                window.google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: handleGoogleCredential });
+                setGsiReady(true);
+            } catch (e) { }
+        };
+        if (window.google?.accounts?.id) { init(); return; }
+        const s = document.createElement("script");
+        s.src = "https://accounts.google.com/gsi/client";
+        s.async = true; s.defer = true; s.onload = init;
         document.head.appendChild(s);
     }, []);
 
@@ -326,8 +460,7 @@ export default function App() {
     const [joinTarget, setJoinTarget] = useState(null);
     const [rateTarget, setRateTarget] = useState(null);
     const [rating, setRating] = useState(0);
-    const [reviewOpen, setReviewOpen] = useState(false);
-    const [reviewDone, setReviewDone] = useState({});
+    const [reviewActId, setReviewActId] = useState(null);
     const [userDetail, setUserDetail] = useState(null);
     const [createOpen, setCreateOpen] = useState(false);
     const [locOpen, setLocOpen] = useState(false);
@@ -340,21 +473,19 @@ export default function App() {
     const [regForm, setRegForm] = useState({ account: "", password: "", confirm: "", name: "" });
 
     const doLogin = () => {
-        const u = users.find((x) => x.account === loginForm.account.trim() && x.password === loginForm.password);
+        const u = DB.auth(loginForm.account, loginForm.password);
         if (!u) return showToast("帳號或密碼錯誤，請再試一次");
-        setMe(u.account); setScreen("home"); showToast(`歡迎回來，${u.name}！`);
+        setMe(u.id); setScreen("home"); bump(); showToast(`歡迎回來，${u.name}！`);
     };
     const doRegister = () => {
         const { account, password, confirm, name } = regForm;
         if (!account.trim() || !password || !name.trim()) return showToast("請完整填寫所有欄位");
         if (password.length < 4) return showToast("密碼至少需 4 碼");
         if (password !== confirm) return showToast("兩次密碼不一致");
-        if (users.some((u) => u.account === account.trim())) return showToast("此帳號已被註冊");
-        const u = { account: account.trim(), password, name: name.trim(), rep: 80, history: [] };
-        setUsers((p) => [...p, u]); setMe(u.account); setScreen("home");
-        showToast("註冊成功，已自動登入！");
+        const r = DB.createUser({ account, password, name });
+        if (r.error) return showToast(r.error);
+        setMe(r.user.id); setScreen("home"); bump(); showToast("🎉 註冊成功，已自動登入！");
     };
-    //   const logout = () => { setMe(null); setScreen("login"); setLoginForm({ account: "", password: "" }); };
     const handleGoogleCredential = (resp) => {
         const p = jwtDecode(resp.credential);
         const u = DB.loginGoogle({ sub: p.sub, email: p.email, name: p.name, picture: p.picture });
@@ -375,22 +506,17 @@ export default function App() {
     /* ---------- 參與流程 ---------- */
     const confirmJoin = () => {
         const id = joinTarget.id; setJoinTarget(null);
-        setActivities((p) => p.map((a) => a.id === id ? { ...a, myStatus: "pending" } : a));
+        DB.apply(me, id); bump();
         showToast("報名已送出，等待開團者審核…");
-        setTimeout(() => {
-            setActivities((p) => p.map((a) => a.id === id ? { ...a, myStatus: "joined" } : a));
-            showToast("🎉 開團者已通過你的報名！");
-        }, 2200);
+        setTimeout(() => { DB.setStatus(me, id, "approved"); bump(); showToast("🎉 開團者已通過你的報名！"); }, 2200);
     };
     const submitRate = (n) => {
         setRating(n);
         const t = rateTarget;
         setTimeout(() => {
             setRateTarget(null); setRating(0);
-            const d = new Date();
-            const date = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
-            const entry = { title: t?.title || "活動", cat: t?.cat || "basketball", stars: n, date };
-            setUsers((p) => p.map((u) => u.account === me ? { ...u, rep: Math.min(100, u.rep + 1), history: [entry, ...(u.history || [])] } : u));
+            if (t) DB.rate(me, t.id, n);
+            bump();
             showToast(`已記錄 ${n} 顆星評分！信譽積分 +1`);
         }, 400);
     };
@@ -400,13 +526,8 @@ export default function App() {
     const submitCreate = () => {
         if (!form.title.trim()) return showToast("請輸入活動名稱");
         if (!form.start) return showToast("請選擇開始時間");
-        const a = {
-            id: Date.now(), cat: form.cat, title: form.title.trim(),
-            start: form.start, end: form.end, location: form.location, lat: form.lat, lng: form.lng,
-            cap: form.cap, note: form.note.trim(), hostBy: me, full: false,
-        };
-        setActivities((p) => [a, ...p]);
-        setCreateOpen(false); setScreen("home"); setTab("all"); setQ("");
+        DB.createActivity(me, form);
+        setCreateOpen(false); setScreen("home"); setTab("all"); setQ(""); bump();
         showToast("活動已建立，已更新到主頁！🎉");
     };
 
@@ -418,7 +539,7 @@ export default function App() {
                 a.myStatus === "joined"
     );
 
-    const cardProps = { me, onJoin: setJoinTarget, onReview: () => setReviewOpen(true), onRate: setRateTarget };
+    const cardProps = { me, onJoin: setJoinTarget, onReview: (a) => setReviewActId(a.id), onRate: setRateTarget };
 
     /* =============================================================== */
     /*  畫面區塊（render functions，桌機/手機共用）                      */
@@ -657,7 +778,7 @@ export default function App() {
                 </div>
                 {/* <div className={desktop ? "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 mt-4" : "space-y-4 mt-4"}> */}
                 <div className="mt-4 h-auto flex self-center justify-center items-center flex-wrap gap-5">
-                {/* <div className="grid grid-cols-1 md:grid-cols-1 xl:grid-cols-3 gap-5 mt-5"> */}
+                    {/* <div className="grid grid-cols-1 md:grid-cols-1 xl:grid-cols-3 gap-5 mt-5"> */}
                     {mineList.length ? mineList.map((a, i) => <ActivityCard key={a.id} a={a} delay={i * 0.04} {...cardProps} />) :
                         <div className="text-center py-16 font-bold" style={{ color: MUTED }}>
                             <div className="text-5xl mb-2">{mineFilter === "hosted" ? "📣" : mineFilter === "pending" ? "⏳" : "📂"}</div>
@@ -673,11 +794,11 @@ export default function App() {
         return (
             <div className="space-y-4">
                 <h2 className="text-2xl font-extrabold pt-3 pb-3" style={{ color: INK }}>個人設定</h2>
-                <div className="rounded-3xl p-6 text-white flex items-center gap-4 shadow-lg" style={{ background: `linear-gradient(150deg,${BLUE2},${BLUE_DK})` }}>
-                    <div className="w-[74px] h-[74px] rounded-full flex items-center justify-center text-4xl" style={{ background: "rgba(255,255,255,.25)" }}>🏀</div>
-                    <div><div className="text-2xl font-extrabold">{meUser?.name}</div><div className="opacity-85 text-sm mt-1">@{meUser?.account}・愛好打球、休閒娛樂等…</div></div>
+                <div className="rounded-3xl p-6 text-white flex items-center gap-4 shadow-lg justify-center" style={{ background: `linear-gradient(150deg,${BLUE2},${BLUE_DK})` }}>
+                    <div className="w-[74px] h-[74px] rounded-full flex items-center justify-center text-4xl" style={{ background: "rgba(255,255,255,.25)" }}><User size={40} /></div>
+                    <div><div className="text-2xl font-extrabold">{meUser?.name}</div><div className="opacity-85 text-sm mt-1">愛好打球、休閒娛樂等…</div></div>
                 </div>
-                <div className="bg-white rounded-3xl p-5 shadow-sm flex items-center gap-5">
+                <div className="bg-white rounded-3xl p-5 shadow-sm flex items-center gap-5 justify-center">
                     <div className="w-[92px] h-[92px] rounded-full flex items-center justify-center shrink-0" style={{ background: `conic-gradient(${GREEN} ${rep}%, #eaeef3 0)` }}>
                         <div className="w-[74px] h-[74px] rounded-full bg-white flex flex-col items-center justify-center">
                             <span style={{ fontFamily: "'Baloo 2'", fontSize: 26, fontWeight: 800, color: GREEN_DK }}>{rep}</span>
@@ -693,13 +814,14 @@ export default function App() {
                     </div>
                     <HistoryList items={meUser?.history} />
                 </div>
-                <div className="bg-white rounded-3xl overflow-hidden shadow-sm">
+                {/* <div className="bg-white rounded-3xl overflow-hidden shadow-sm flex justify-center"> */}
+                <div className="bg-white rounded-3xl overflow-hidden shadow-sm ">
                     {[[User, "個人資料", () => showToast("編輯個人資料")], [Bell, "通知設定", () => showToast("通知設定")], [Bookmark, "我的揪團紀錄", () => setScreen("mine")]].map(([Icon, label, fn], i) => (
-                        <button key={i} onClick={fn} className="w-full flex items-center gap-3 px-5 py-4 border-b font-bold" style={{ color: INK, borderColor: "#eef1f5" }}>
+                        <button key={i} onClick={fn} className="w-full flex items-center gap-3 px-5 py-4 border-b font-bold " style={{ color: INK, borderColor: "#eef1f5" }}>
                             <Icon size={20} style={{ color: BLUE }} />{label}<ChevronRight size={18} className="ml-auto" style={{ color: "#c5cbd2" }} />
                         </button>
                     ))}
-                    <button onClick={logout} className="w-full flex items-center gap-3 px-5 py-4 font-bold" style={{ color: "#e0607a" }}><LogOut size={20} />登出</button>
+                    <button onClick={logout} className="w-full flex items-center gap-3 px-5 py-4 font-bold justify-center" style={{ color: "#e0607a" }}><LogOut size={20} />登出</button>
                 </div>
             </div>
         );
@@ -722,7 +844,7 @@ export default function App() {
         return (
             <div className="w-full flex items-center justify-center p-5" style={{ minHeight: 520 }}>
                 <div className="w-full p-7 shadow-xl" style={{ maxWidth: 348, borderRadius: 28, background: "rgba(255,255,255,.72)", backdropFilter: "blur(10px)", border: "1px solid rgba(255,255,255,.85)" }}>
-                    <img src={LOGO} alt="logo" style={{ width: 84, height: 84, borderRadius: "24%", objectFit: "cover", margin: "auto", display: "block" }}/>
+                    <img src={LOGO} alt="logo" style={{ width: 84, height: 84, borderRadius: "24%", objectFit: "cover", margin: "auto", display: "block" }} />
                     <div className="text-center text-2xl font-extrabold" style={{ color: INK }}>揪是要聚</div>
                     <div className="text-center text-sm mb-5" style={{ color: MUTED }}>揪團、揪咖，揪是要聚！</div>
 
@@ -773,7 +895,7 @@ export default function App() {
             <div className="relative bg-white border-t flex px-2 pt-2.5 pb-6" style={{ borderColor: "#e7eaef", boxShadow: "0 -6px 20px rgba(60,90,140,.06)" }}>
                 {NAV.slice(0, 2).map((n) => navItem(n))}
                 <div className="flex-1 flex flex-col items-center justify-end relative">
-                    <button onClick={openCreate} className="absolute flex items-center justify-center rounded-full text-white shadow-lg" style={{ top: -32, width: 60, height: 60, border: "4px solid #fff", background: `linear-gradient(135deg,${BLUE2},${BLUE_DK})` }}><img src={LOGO_white} alt="logo" style={{ width: 45, height: 45, borderRadius: "24%", objectFit: "cover" , color:"white" }}  /></button>
+                    <button onClick={openCreate} className="absolute flex items-center justify-center rounded-full text-white shadow-lg" style={{ top: -32, width: 60, height: 60, border: "4px solid #fff", background: `linear-gradient(135deg,${BLUE2},${BLUE_DK})` }}><img src={LOGO_white} alt="logo" style={{ width: 45, height: 45, borderRadius: "24%", objectFit: "cover", color: "white" }} /></button>
                     <span className="font-extrabold text-[12.5px]" style={{ color: BLUE }}>開揪！</span>
                 </div>
                 {NAV.slice(2).map((n) => navItem(n))}
@@ -875,33 +997,40 @@ export default function App() {
             )}
 
             {/* 活動審核（信譽機制）*/}
-            {reviewOpen && (
-                <Overlay>
-                    <div className="bg-white rounded-3xl p-6 w-full shadow-2xl flex flex-col" style={{ maxWidth: 400, maxHeight: "85%", animation: "rise .3s" }}>
-                        <h2 className="text-center text-2xl font-extrabold mb-4" style={{ color: INK }}>活動審核</h2>
-                        <div className="flex-1 overflow-y-auto space-y-4">
-                            {FAKE_APPLICANTS.map((p, i) => (
-                                <div key={i} className="rounded-2xl p-4 flex gap-3 items-center shadow-sm" style={{ background: "#f8fafc", opacity: reviewDone[i] ? 0.45 : 1 }}>
-                                    <button onClick={() => setUserDetail(p)} className="w-14 h-14 rounded-full border-2 flex items-center justify-center shrink-0" style={{ borderColor: INK, color: INK }}><User size={28} /></button>
-                                    <div className="flex-1">
-                                        <div className="flex justify-between items-center"><button onClick={() => setUserDetail(p)} className="font-extrabold" style={{ color: INK }}>{p.n}</button><span className="font-bold text-sm" style={{ color: BLUE }}>信譽積分：{p.rep}</span></div>
-                                        <div className="text-sm my-1" style={{ color: MUTED }}>{p.bio}</div>
-                                        <button onClick={() => setUserDetail(p)} className="text-sm font-bold flex items-center gap-0.5 mb-1.5" style={{ color: BLUE_DK }}>查看歷史紀錄<ChevronRight size={14} /></button>
-                                        <div className="flex gap-2 mt-1">
-                                            <button onClick={() => { setReviewDone({ ...reviewDone, [i]: true }); showToast(`已婉拒 ${p.n}`); }} className="px-5 py-1.5 rounded-xl font-bold text-sm shadow-sm" style={{ background: "#fff", color: MUTED }}>取消</button>
-                                            <button onClick={() => { setReviewDone({ ...reviewDone, [i]: true }); showToast(`已同意 ${p.n} 加入`); }} className="px-5 py-1.5 rounded-xl font-bold text-sm text-white" style={{ background: BLUE }}>同意</button>
+            {reviewActId != null && (() => {
+                const apps = DB.applicantsFor(reviewActId);
+                return (
+                    <Overlay>
+                        <div className="bg-white rounded-3xl p-5 w-full shadow-2xl flex flex-col" style={{ maxWidth: 400, maxHeight: "85%", animation: "rise .3s" }}>
+                            <h2 className="text-center text-2xl font-extrabold mb-4" style={{ color: INK }}>活動審核</h2>
+                            <div className="flex-1 overflow-y-auto space-y-4">
+                                {apps.length ? apps.map(({ app, user }) => (
+                                    <div key={app.id} className="rounded-2xl p-4 flex gap-3 items-center shadow-sm" style={{ background: "#f8fafc" }}>
+                                        {/* <button onClick={() => setUserDetail(user)} className="w-14 h-14 rounded-full border-2 flex items-center justify-center shrink-0 overflow-hidden" style={{ borderColor: INK, color: INK }}>
+                                            {user.avatar ? <img src={user.avatar} alt="" className="w-full h-full object-cover" /> : <User size={28} />}
+                                        </button> */}
+                                        <div className="flex-1">
+                                            <div className="flex justify-between items-center"><button onClick={() => setUserDetail(user)} className="font-extrabold" style={{ color: INK }}>{user.name}</button><span className="font-bold text-sm" style={{ color: BLUE }}>信譽積分：{user.rep}</span></div>
+                                            <div className="text-sm my-1 py-2" style={{ color: MUTED }}>{user.bio}</div>
+                                            <div className="flex justify-between items-center ">
+                                                <button onClick={() => setUserDetail(user)} className="text-xs font-bold flex items-center gap-0.5" style={{ color: BLUE_DK }}>查看歷史紀錄<ChevronRight size={14} /></button>
+                                                <div className="flex gap-1 mt-1">
+                                                    <button onClick={() => { DB.decide(app.id, false); bump(); showToast(`已婉拒 ${user.name}`); }} className="px-4 py-1.5 rounded-xl font-bold text-sm shadow-sm" style={{ background: "#fff", color: MUTED }}>拒絕</button>
+                                                    <button onClick={() => { DB.decide(app.id, true); bump(); showToast(`已同意 ${user.name} 加入`); }} className="px-4 py-1.5 rounded-xl font-bold text-sm text-white" style={{ background: BLUE }}>同意</button>
+                                                </div>
+                                            </div>
                                         </div>
                                     </div>
-                                </div>
-                            ))}
+                                )) : <div className="text-center py-12 font-bold" style={{ color: MUTED }}><div className="text-5xl mb-2">✅</div>目前沒有待審核的報名</div>}
+                            </div>
+                            <div className="flex gap-4 mt-4">
+                                <button onClick={() => setReviewActId(null)} className="flex-1 py-2 rounded-xl font-extrabold shadow" style={{ background: "#fff", color: INK }}>關閉</button>
+                                <button onClick={() => { DB.approveAll(reviewActId); bump(); setReviewActId(null); showToast("已全部審核通過！"); }} className="flex-1 py-2 rounded-xl font-extrabold text-white shadow" style={{ background: `linear-gradient(180deg,${BLUE2},${BLUE})` }}>全部確認</button>
+                            </div>
                         </div>
-                        <div className="flex gap-4 mt-4">
-                            <button onClick={() => { setReviewOpen(false); setReviewDone({}); }} className="flex-1 py-3.5 rounded-2xl font-extrabold shadow" style={{ background: "#fff", color: INK }}>取消</button>
-                            <button onClick={() => { setReviewOpen(false); setReviewDone({}); showToast("已全部審核完成！"); }} className="flex-1 py-3.5 rounded-2xl font-extrabold text-white shadow" style={{ background: `linear-gradient(180deg,${BLUE2},${BLUE})` }}>全部確認</button>
-                        </div>
-                    </div>
-                </Overlay>
-            )}
+                    </Overlay>
+                );
+            })()}
 
             {/* 建立活動 */}
             {createOpen && (
@@ -973,30 +1102,33 @@ export default function App() {
             )}
 
             {/* 其他使用者：歷史紀錄 */}
-            {userDetail && (
-                <div className="fixed inset-0 flex items-center justify-center p-5" style={{ background: "rgba(40,46,56,.55)", zIndex: 60 }}>
-                    <div className="bg-white rounded-3xl w-full shadow-2xl flex flex-col" style={{ maxWidth: 380, maxHeight: "85%", animation: "rise .3s" }}>
-                        <div className="p-6 pb-4 text-white rounded-t-3xl" style={{ background: `linear-gradient(150deg,${BLUE2},${BLUE_DK})` }}>
-                            <div className="flex items-center gap-3">
-                                <div className="w-16 h-16 rounded-full flex items-center justify-center shrink-0" style={{ background: "rgba(255,255,255,.25)" }}><User size={34} /></div>
-                                <div className="flex-1">
-                                    <div className="text-xl font-extrabold">{userDetail.n || userDetail.name}</div>
-                                    <div className="text-sm opacity-90">{userDetail.bio || "這位揪友還沒有自我介紹"}</div>
+            {userDetail && (() => {
+                const uHist = DB.historyOf(userDetail.id);
+                return (
+                    <div className="fixed inset-0 flex items-center justify-center p-5" style={{ background: "rgba(40,46,56,.55)", zIndex: 60 }}>
+                        <div className="bg-white rounded-3xl w-full shadow-2xl flex flex-col" style={{ maxWidth: 380, maxHeight: "85%", animation: "rise .3s" }}>
+                            <div className="p-6 pb-4 text-white rounded-t-3xl" style={{ background: `linear-gradient(150deg,${BLUE2},${BLUE_DK})` }}>
+                                <div className="flex items-center gap-3">
+                                    <div className="w-16 h-16 rounded-full flex items-center justify-center shrink-0 overflow-hidden" style={{ background: "rgba(255,255,255,.25)" }}>{userDetail.avatar ? <img src={userDetail.avatar} alt="" className="w-full h-full object-cover" /> : <User size={34} />}</div>
+                                    <div className="flex-1">
+                                        <div className="text-xl font-extrabold">{userDetail.name}</div>
+                                        <div className="text-sm opacity-90">{userDetail.bio || "這位揪友還沒有自我介紹"}</div>
+                                    </div>
                                 </div>
+                                <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-bold text-sm" style={{ background: "rgba(255,255,255,.22)" }}>🏅 信譽積分 {userDetail.rep}</div>
                             </div>
-                            <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-bold text-sm" style={{ background: "rgba(255,255,255,.22)" }}>🏅 信譽積分 {userDetail.rep}</div>
-                        </div>
-                        <div className="px-5 pt-4 pb-2 flex items-center justify-between">
-                            <span className="font-extrabold flex items-center gap-1.5" style={{ color: INK }}><Star size={18} style={{ color: "#ffc23d" }} fill="#ffc23d" />歷史紀錄</span>
-                            <span className="text-sm font-bold" style={{ color: MUTED }}>共 {userDetail.history?.length || 0} 場</span>
-                        </div>
-                        <div className="px-5 flex-1 overflow-y-auto"><HistoryList items={userDetail.history} /></div>
-                        <div className="p-5 pt-3">
-                            <button onClick={() => setUserDetail(null)} className="w-full py-3.5 rounded-2xl font-extrabold text-white shadow" style={{ background: `linear-gradient(180deg,${BLUE2},${BLUE})` }}>關閉</button>
+                            <div className="px-5 pt-4 pb-2 flex items-center justify-between">
+                                <span className="font-extrabold flex items-center gap-1.5" style={{ color: INK }}><Star size={18} style={{ color: "#ffc23d" }} fill="#ffc23d" />歷史紀錄</span>
+                                <span className="text-sm font-bold" style={{ color: MUTED }}>共 {uHist.length} 場</span>
+                            </div>
+                            <div className="px-5 flex-1 overflow-y-auto"><HistoryList items={uHist} /></div>
+                            <div className="p-5 pt-3">
+                                <button onClick={() => setUserDetail(null)} className="w-full py-3.5 rounded-2xl font-extrabold text-white shadow" style={{ background: `linear-gradient(180deg,${BLUE2},${BLUE})` }}>關閉</button>
+                            </div>
                         </div>
                     </div>
-                </div>
-            )}
+                );
+            })()}
 
             <LocationPicker open={locOpen} gmReady={gmReady} onClose={() => setLocOpen(false)} onSelect={(p) => setForm({ ...form, location: p.name, lat: p.lat, lng: p.lng })} />
         </div>
